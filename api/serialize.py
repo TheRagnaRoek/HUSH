@@ -223,6 +223,8 @@ def candidate_result(
         gc_percent=c.gc_content * 100,
         rules_passed=_rules_code(e, criteria),
         seed_max_tm_c=e.seed.max_tm if e.seed is not None else None,
+        seed_core_tm_c=e.seed.core_tm if e.seed is not None else None,
+        seed_non_seed_tm_c=e.seed.non_seed_tm if e.seed is not None else None,
         offtarget_min_mismatch=e.offtarget.min_mismatch if e.offtarget is not None else None,
         offtarget_hits=_offtarget_hits(e.offtarget) if e.offtarget is not None else None,
         hairpin_tm_c=e.hairpin_tm,

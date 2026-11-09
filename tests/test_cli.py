@@ -637,3 +637,20 @@ def test_design_reports_homology_resolved_self(monkeypatch, target_fasta, tmp_pa
     assert "NO SELF EXCLUDED" not in result.stdout
     assert "by homology >= 10% k-mers" in result.stdout
     assert "NM_900001" in result.stdout
+
+
+def test_design_offtarget_sort_shows_the_column_it_sorts_by(target_fasta):
+    # The order must never be a black box: seedRank carries the two values.
+    result = runner.invoke(
+        app,
+        ["design", str(target_fasta), "--no-seed", "--sort", "offtarget", "-n", "5"],
+    )
+    assert result.exit_code == 0
+    assert "seedRank" in result.stdout
+    assert "Ui-Tei" in result.stdout
+
+
+def test_design_other_sorts_do_not_show_the_column(target_fasta):
+    result = runner.invoke(app, ["design", str(target_fasta), "--no-seed", "-n", "5"])
+    assert result.exit_code == 0
+    assert "seedRank" not in result.stdout

@@ -78,25 +78,64 @@ def resolve_targeting(
     return AlleleTargeting.pan_allele(panel)
 
 
+def _offtarget_key(evaluation):
+    """The Ui-Tei 2022 ranking key of one candidate, or None without seed data."""
+    seed = getattr(evaluation, "seed", None)
+    return None if seed is None else seed.offtarget_rank_key
+
+
+def effective_sort(sort, window_by_pos, targeting) -> str:
+    """The sort actually applied, with "auto" resolved.
+
+    Recorded on the result so a renderer can show the column it was ordered by
+    without re-deriving the routing.
+    """
+    if sort != "auto":
+        return sort
+    discriminates = (
+        window_by_pos is not None
+        and targeting is not None
+        and targeting.discriminating
+    )
+    return "discrimination" if discriminates else "position"
+
+
 def sort_selection(selected, sort, window_by_pos, targeting):
     """Order the selected candidates.
 
     "auto" ranks by discrimination when the request spares something, else by
     position. "position" keeps target order. "discrimination" raises ValueError
-    when nothing is spared. Ties break by position.
+    when nothing is spared. "offtarget" ranks by the Ui-Tei 2022 subregions.
+    Ties break by position.
+
+    The two rankings are never combined. Allele discrimination and off-target
+    risk are different questions measured on different scales, and no source
+    weighs one against the other.
     """
     discriminates = (
         window_by_pos is not None
         and targeting is not None
         and targeting.discriminating
     )
-    if sort == "auto":
-        sort = "discrimination" if discriminates else "position"
+    sort = effective_sort(sort, window_by_pos, targeting)
     if sort == "position":
         return selected
+    if sort == "offtarget":
+        ranked = [e for e in selected if _offtarget_key(e) is not None]
+        if len(ranked) != len(selected):
+            raise ValueError(
+                "sort offtarget needs the seed read-outs; they are missing for "
+                "at least one candidate."
+            )
+        return sorted(
+            selected,
+            key=lambda e: (_offtarget_key(e), -e.candidate.position),
+            reverse=True,
+        )
     if sort != "discrimination":
         raise ValueError(
-            f"unknown sort {sort!r}; choose 'auto', 'position' or 'discrimination'."
+            f"unknown sort {sort!r}; choose 'auto', 'position', "
+            "'discrimination' or 'offtarget'."
         )
     if not discriminates:
         raise ValueError(
@@ -359,6 +398,7 @@ class HushSession:
             window_by_pos=window_by_pos,
             min_spare_mismatches=params.min_spare_mismatches,
             offtarget_skipped=offtarget_skipped,
+            sort=effective_sort(params.sort, window_by_pos, targeting),
         )
         self._last_design = result
         return result

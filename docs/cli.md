@@ -89,7 +89,7 @@ window.
 | `--hit` | - | Comma list of member ids to hit. |
 | `--spare` | - | Comma list to discriminate against; refines an explicit `--hit`. |
 | `--min-spare-mismatches` | `1` | Differences a spared allele needs inside a window to count as discriminated. |
-| `--sort` | `auto` | `auto` (rank by discrimination when something is spared, else position), `position`, or `discrimination` (errors when nothing is spared). |
+| `--sort` | `auto` | `auto` (rank by discrimination when something is spared, else position), `position`, `discrimination` (errors when nothing is spared), or `offtarget` (lowest predicted seed off-target risk first, after Ui-Tei et al. 2022; pairs well with `--no-seed`). |
 | `--explain` | off | Print the full per-allele discrimination breakdown, not just the weakest. |
 
 \* The default intent when `--panel` is given without another targeting flag. The

@@ -516,6 +516,18 @@ def render_discrimination_detail(
         )
 
 
+def _seed_rank_cell(evaluation) -> str:
+    """The two Ui-Tei 2022 Tm values '--sort offtarget' orders by, e.g. '-58.9/22.1'.
+
+    The first number is positions 2-5 (lower is better), the second 9-14
+    (higher is better). Shown so the order is never a black box.
+    """
+    seed = evaluation.seed
+    if seed is None or seed.core_tm is None or seed.non_seed_tm is None:
+        return "-"
+    return f"{seed.core_tm:.1f}/{seed.non_seed_tm:.1f}"
+
+
 def _print_table(
     selected: list,
     criteria: SelectionCriteria,
@@ -523,7 +535,11 @@ def _print_table(
     limit: int,
     window_by_pos: dict[int, WindowEvaluation] | None = None,
     targeting: AlleleTargeting | None = None,
+    sort: str = "position",
 ) -> None:
+    # The seedRank column appears only when the order rests on it, so a reader
+    # always sees what the table was sorted by.
+    show_seed_rank = sort == "offtarget"
     # minDiff and placement columns appear only when the request spares alleles.
     show_spare = (
         window_by_pos is not None
@@ -539,6 +555,8 @@ def _print_table(
         header += f" {'rules':<5}"
     if show_spare:
         header += f" {'minDiff':>7} {'placement':<26}"
+    if show_seed_rank:
+        header += f" {'seedRank':<16}"
     if criteria.use_seed_filter:
         header += f" {'seedTm':>7}"
     if criteria.use_offtarget_filter:
@@ -563,6 +581,8 @@ def _print_table(
             margin = window.min_spare_mismatches
             row += f" {('none' if margin is None else str(margin)):>7}"
             row += f" {_discrimination_cell(window):<26}"
+        if show_seed_rank:
+            row += f" {_seed_rank_cell(e):<16}"
         if criteria.use_seed_filter:
             row += f" {e.seed.max_tm:>7.1f}"
         if criteria.use_offtarget_filter:
@@ -573,6 +593,13 @@ def _print_table(
         if criteria.use_homopolymer_filter:
             row += f" {e.homopolymer_run:>4}"
         typer.echo(row)
+    if show_seed_rank:
+        typer.secho(
+            "  seedRank: guide Tm of positions 2-5 / 9-14 (Ui-Tei et al. 2022). "
+            "Lower 2-5 and higher 9-14 mean less predicted seed off-target "
+            "activity; 2-5 decides, 9-14 breaks ties. Reported, never gated.",
+            fg=typer.colors.BRIGHT_BLACK,
+        )
     if show_spare:
         typer.secho(
             "  minDiff and placement describe the weakest spared allele - the one "
@@ -624,6 +651,9 @@ def _write_design_tsv(
     header = (
         "region\tstart\tend\tguide_5to3\tguide_overhang\tpassenger_5to3\t"
         "passenger_overhang\tgc_percent\trules_passed\tseed_max_tm_c\t"
+        # Ui-Tei et al. 2022, reported beside the gate and never part of it:
+        # 2-5 of the guide (higher = more off-target) and 9-14 (higher = less).
+        "seed_core_tm_c\tseed_non_seed_tm_c\t"
         "hairpin_tm_c\thomopolymer_max_run\tofftarget_checked\t"
         "offtarget_min_mismatch\t"
         "offtarget_hits_0\tofftarget_hits_1\tofftarget_hits_2\tofftarget_hits_3"
@@ -643,6 +673,14 @@ def _write_design_tsv(
     for e in selected:
         c = e.candidate
         seed_tm_val = f"{e.seed.max_tm:.2f}" if e.seed is not None else ""
+        core_tm_val = (
+            "" if e.seed is None or e.seed.core_tm is None else f"{e.seed.core_tm:.2f}"
+        )
+        non_seed_tm_val = (
+            ""
+            if e.seed is None or e.seed.non_seed_tm is None
+            else f"{e.seed.non_seed_tm:.2f}"
+        )
         hairpin_val = "" if e.hairpin_tm is None else f"{e.hairpin_tm:.2f}"
         run_val = "" if e.homopolymer_run is None else str(e.homopolymer_run)
         if e.offtarget is None:
@@ -662,6 +700,8 @@ def _write_design_tsv(
             f"{c.gc_content * 100:.1f}",
             _rules_code(e, criteria),
             seed_tm_val,
+            core_tm_val,
+            non_seed_tm_val,
             hairpin_val,
             run_val,
             str(e.offtarget is not None),
@@ -747,6 +787,7 @@ def render_design_result(
             limit,
             result.window_by_pos,
             result.targeting,
+            result.sort,
         )
         if (
             explain
@@ -952,9 +993,11 @@ def design_cmd(
     sort: str = typer.Option(
         "auto", "--sort",
         help="Report order: auto (default - discrimination when the request "
-        "spares something, else position), position (nothing ranked), or "
+        "spares something, else position), position (nothing ranked), "
         "discrimination (best first, judged by each window's weakest spared "
-        "allele; needs a request that spares something).",
+        "allele; needs a request that spares something), or offtarget "
+        "(lowest predicted seed off-target risk first, after Ui-Tei et al. "
+        "2022; useful together with --no-seed).",
         rich_help_panel=_ALLELE,
     ),
     explain: bool = typer.Option(

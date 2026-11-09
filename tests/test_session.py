@@ -9,6 +9,7 @@ from core.errors import HushError
 from core.offtarget import BruteForceSearcher
 from core.sequence import MolType
 from msa.targeting import TargetingMode
+from core.seed import SeedTmResult
 from service import AlleleTargetingSpec, DesignParams, HushSession
 from service.results import ConvertResult, DesignResult, InspectResult
 from shrna.convert import ShrnaOptions
@@ -472,3 +473,65 @@ def test_refseq_header_still_contributes(stub_index, tmp_path):
         _bare_params(stub_index, resolve_offtarget_self=False)
     )
     assert result.criteria.offtarget_self_transcripts.declared == {"nm_900001"}
+
+
+class TestSortByOffTarget:
+    """'offtarget' ranks by the Ui-Tei 2022 subregions, never by the gate."""
+
+    @staticmethod
+    def _cand(position, core_tm, non_seed_tm):
+        seed = SeedTmResult(
+            guide_seed="A" * 7, guide_tm=0.0,
+            passenger_seed="A" * 7, passenger_tm=0.0,
+            threshold=21.5, core_tm=core_tm, non_seed_tm=non_seed_tm,
+        )
+        return SimpleNamespace(
+            candidate=SimpleNamespace(position=position), seed=seed
+        )
+
+    def test_a_lower_core_tm_comes_first(self):
+        out = sort_selection(
+            [self._cand(0, -10.0, 0.0), self._cand(1, -40.0, 0.0)],
+            "offtarget", None, None,
+        )
+        assert [e.candidate.position for e in out] == [1, 0]
+
+    def test_the_non_seed_region_only_breaks_ties(self):
+        # Equal 2-5, so the second region decides; a higher 9-14 Tm is better.
+        out = sort_selection(
+            [self._cand(0, -20.0, 5.0), self._cand(1, -20.0, 40.0)],
+            "offtarget", None, None,
+        )
+        assert [e.candidate.position for e in out] == [1, 0]
+
+    def test_a_better_core_outweighs_a_worse_non_seed_region(self):
+        out = sort_selection(
+            [self._cand(0, -40.0, -30.0), self._cand(1, -10.0, 49.0)],
+            "offtarget", None, None,
+        )
+        assert [e.candidate.position for e in out] == [0, 1]
+
+    def test_ties_break_by_position(self):
+        out = sort_selection(
+            [self._cand(9, -20.0, 10.0), self._cand(2, -20.0, 10.0)],
+            "offtarget", None, None,
+        )
+        assert [e.candidate.position for e in out] == [2, 9]
+
+    def test_it_needs_no_panel_and_no_targeting(self):
+        # Off-target risk is a property of the guide alone, so unlike
+        # 'discrimination' this sort works without a panel.
+        out = sort_selection([self._cand(0, -20.0, 10.0)], "offtarget", None, None)
+        assert len(out) == 1
+
+    def test_missing_read_outs_raise_rather_than_sort_silently(self):
+        broken = SimpleNamespace(candidate=SimpleNamespace(position=0), seed=None)
+        with pytest.raises(ValueError, match="seed read-outs"):
+            sort_selection([broken], "offtarget", None, None)
+
+    def test_an_unknown_sort_lists_all_four(self):
+        with pytest.raises(ValueError) as excinfo:
+            sort_selection([self._cand(0, -20.0, 10.0)], "bogus", None, None)
+        message = str(excinfo.value)
+        for word in ("auto", "position", "discrimination", "offtarget"):
+            assert word in message

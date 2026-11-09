@@ -98,5 +98,5 @@ class DesignParams:
     targeting: AlleleTargetingSpec | None = None
     min_spare_mismatches: int = DEFAULT_MIN_SPARE_MISMATCHES
 
-    # "auto", "position" or "discrimination" (see sort_selection).
+    # "auto", "position", "discrimination" or "offtarget" (see sort_selection).
     sort: str = "auto"

@@ -156,6 +156,55 @@ Freier parameter set, the initiation constant, the concentration and the salt
 concentration are fixed, and `--params` does not affect them. Only the threshold
 can be changed. The 21.5 C cut-off is only valid with exactly these values.
 
+### Two subregions, reported but not gated
+
+Ui-Tei et al. 2022 (*Genes* 13:319) re-analysed the 26 siRNAs of the 2008 study
+over every possible subregion of the guide and found two regions that correlate
+with off-target activity in opposite directions:
+
+| Guide positions | Correlation at 50 nM | Direction |
+|---|---|---|
+| **2-5** | r = -0.76 | higher Tm, more off-target |
+| 2-8 (the gate) | r = -0.71 | higher Tm, more off-target |
+| **9-14** | r = +0.49 | higher Tm, **less** off-target |
+
+Positions 2-5 are the strongest single predictor. The authors attribute the
+difference to AGO2's helix-7, which kinks the guide between nucleotides 6 and 7:
+2-5 sits immobile on the protein surface, 6-8 stays flexible and contributes
+little. For 9-14 they propose that a GC-rich non-seed region forms random pairs
+with the off-target transcript and repels the siRNA. The bound is soft - 8-14 at
+5 nM, 9-14 at 50 nM; HUSH takes the higher concentration.
+
+HUSH computes both and reports them as `seed_core_tm_c` and `seed_non_seed_tm_c`.
+Their equation and constants are identical to the ones already pinned above, so
+these are the published numbers rather than an adaptation.
+
+**They are not a gate.** The paper is correlational and states no threshold for
+either region, and the 21.5 C cut-off does not transfer: every possible 2-5
+window lies below it (range -65.2 to 16.2 C). Inventing a cut-off would assert
+something the source declined to provide.
+
+**They are a ranking.** `--sort offtarget` orders candidates lexicographically by
+2-5 first, then 9-14 - ordinal and non-compensatory, like the allele ranking. The
+pairing of 2-5 with 9-14 is the combination the paper found to improve on 2-5
+alone; combining 2-8 with 9-14 made the correlation worse, which is why the
+gate's own window is not used for the ranking. The two rankings are never
+combined with each other: allele discrimination and off-target risk are different
+questions on different scales, and no source weighs one against the other.
+
+**Why this matters here.** On a GC-rich CDS the gate and the ranking disagree.
+For HLA-A\*01:01, the eight candidates the ranking puts first are all rejected by
+the gate, and their 2-5 values (-65 to -59 C) are far better than those of the
+two candidates that survive it (-38.4 and -24.2 C). The gate remains the default
+because it is the published, reproducible filter that makes HUSH comparable to
+siDirect; the ranking is what HUSH itself considers the better-informed estimate.
+Used with `--no-seed`, it keeps a seed-based signal where the gate would
+otherwise leave none.
+
+**Limits.** n = 26 siRNAs, and 0.76 against 0.71 is a modest margin. The 2-5
+window is 4 nt, so the Tm equation is further outside its fitted range than for
+the heptamer: treat the number as a rank, not as a temperature.
+
 ## Transcriptome off-target
 
 **On by default.** Implemented in `core.offtarget` with `bowtie1` in `-v` mode

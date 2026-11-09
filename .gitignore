@@ -51,3 +51,7 @@ data/cache/
 # tracked; anything else a benchmark run drops in data/ is local-only.
 data/*_HUSH.tsv
 data/*.ods
+
+# The host side of the container's /work mount (docker-compose.yml): inputs you
+# hand the container and the designs it writes back. Local-only by nature.
+work/
