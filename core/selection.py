@@ -223,12 +223,12 @@ def evaluate(
         criteria.gc_min <= gc <= criteria.gc_max if criteria.use_gc_filter else None
     )
 
-    seed = (
-        seed_tm(candidate, threshold=criteria.seed_tm_threshold)
-        if criteria.use_seed_filter
-        else None
-    )
-    seed_pass = seed.passes if seed is not None else None
+    # Measured always, gated only when asked for. The read-outs cost four Tm
+    # evaluations and are what '--sort offtarget' ranks on, so they have to
+    # survive --no-seed; seed_pass stays None then, which is this module's
+    # convention for "not evaluated as a gate".
+    seed = seed_tm(candidate, threshold=criteria.seed_tm_threshold)
+    seed_pass = seed.passes if criteria.use_seed_filter else None
 
     if criteria.use_offtarget_filter:
         assert criteria.offtarget_searcher is not None  # guarded in __post_init__

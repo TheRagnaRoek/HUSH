@@ -9,15 +9,19 @@ from core.inputs import load_sequences
 from core.sequence import BioSequence, MolType
 from core.sirna import enumerate_candidates
 from core.seed import (
+    NON_SEED_REGION,
+    OFFTARGET_CORE,
     SEED_END,
     SEED_LENGTH,
     SEED_SODIUM_M,
     SEED_START,
     SEED_TM_THRESHOLD_C,
     SEED_TOTAL_STRAND_CONC_M,
+    SeedTmResult,
     seed_duplex_tm,
     seed_region,
     seed_tm,
+    subregion,
 )
 from core.sirna import SiRNACandidate
 from core.thermo import NN_PARAMS_FREIER_1986, NN_PARAMS_XIA_1998
@@ -230,3 +234,118 @@ class TestRealHlaTarget:
         for result in (seed_tm(c) for c in enumerate_candidates(target)):
             for tm in (result.guide_tm, result.passenger_tm):
                 assert -12.1 < tm < 60.1
+
+
+class TestSubregion:
+    """The generalised window used for the Ui-Tei 2022 read-outs."""
+
+    GUIDE = "GGGCGCCAUGACGGCCAUU"  # 19 nt
+
+    def test_seed_region_is_the_2_to_8_case(self):
+        assert seed_region(self.GUIDE) == subregion(self.GUIDE, SEED_START, SEED_END)
+
+    def test_positions_are_one_based_and_inclusive(self):
+        assert subregion(self.GUIDE, 2, 5) == self.GUIDE[1:5]
+        assert subregion(self.GUIDE, 1, 1) == self.GUIDE[0]
+        assert len(subregion(self.GUIDE, 9, 14)) == 6
+
+    @pytest.mark.parametrize("start,end", [(0, 5), (-1, 3), (5, 2)])
+    def test_an_invalid_window_is_rejected(self, start, end):
+        with pytest.raises(ValueError):
+            subregion(self.GUIDE, start, end)
+
+    def test_a_strand_shorter_than_the_window_is_rejected(self):
+        with pytest.raises(ValueError):
+            subregion("ACGUACG", 9, 14)
+
+    def test_ambiguity_outside_the_window_is_ignored(self):
+        assert subregion("GGGCGCCAUGACGGCCAUN", 2, 5) == "GGCG"
+
+    def test_ambiguity_inside_the_window_is_rejected(self):
+        with pytest.raises(SequenceValidationError):
+            subregion("GNGCGCCAUGACGGCCAUU", 2, 5)
+
+
+class TestUiTei2022Regions:
+    """Ui-Tei et al. 2022 (Genes 13:319), reported beside the gate, never in it."""
+
+    def test_the_published_windows(self):
+        # 2-5 is the strongest single predictor (r = -0.76 against -0.71 for
+        # 2-8); 9-14 carries the opposite sign (r = +0.49).
+        assert OFFTARGET_CORE == (2, 5)
+        assert NON_SEED_REGION == (9, 14)
+
+    def test_the_core_lies_inside_the_seed_and_stops_before_the_kink(self):
+        # AGO2's helix-7 kinks the guide between nt 6 and 7, which is why 6-8
+        # contributes little and the window ends at 5.
+        start, end = OFFTARGET_CORE
+        assert SEED_START == start and end < SEED_END
+
+    def test_the_non_seed_window_starts_outside_the_seed(self):
+        assert NON_SEED_REGION[0] > SEED_END
+
+    def test_both_values_are_reported_for_a_candidate(self):
+        result = seed_tm(make_candidate_pair("GGCGCCAUGACGGCCAUUA"))
+        assert result.core_tm is not None
+        assert result.non_seed_tm is not None
+
+    def test_they_use_the_same_equation_as_the_gate(self):
+        # The paper's constants are the ones already pinned in core.seed, so
+        # the windows are computed with the published method, not an adaptation.
+        candidate = make_candidate_pair("GGCGCCAUGACGGCCAUUA")
+        result = seed_tm(candidate)
+        guide = candidate.antisense
+        assert result.core_tm == seed_duplex_tm(subregion(guide, *OFFTARGET_CORE))
+        assert result.non_seed_tm == seed_duplex_tm(subregion(guide, *NON_SEED_REGION))
+
+    def test_they_are_read_from_the_guide_strand(self):
+        candidate = make_candidate_pair("GGCGCCAUGACGGCCAUUA")
+        result = seed_tm(candidate)
+        assert result.core_tm == seed_duplex_tm(
+            subregion(candidate.antisense, *OFFTARGET_CORE)
+        )
+
+    def test_they_never_affect_the_gate(self):
+        # The verdict must come from the 2-8 window alone, as published.
+        for sense in ("GGCGCCAUGACGGCCAUUA", "AUAUUUAUAUAUAUAUAUA"):
+            result = seed_tm(make_candidate_pair(sense))
+            assert result.passes == (result.max_tm < result.threshold)
+
+
+class TestOffTargetRankKey:
+    def _result(self, core, non_seed):
+        return SeedTmResult(
+            guide_seed="A" * 7, guide_tm=0.0,
+            passenger_seed="A" * 7, passenger_tm=0.0,
+            threshold=SEED_TM_THRESHOLD_C, core_tm=core, non_seed_tm=non_seed,
+        )
+
+    def test_a_lower_core_tm_ranks_better(self):
+        assert self._result(-40.0, 0.0).offtarget_rank_key > self._result(
+            -10.0, 0.0
+        ).offtarget_rank_key
+
+    def test_a_higher_non_seed_tm_ranks_better(self):
+        # The opposite direction, which is the whole point of the second region.
+        assert self._result(-20.0, 40.0).offtarget_rank_key > self._result(
+            -20.0, 10.0
+        ).offtarget_rank_key
+
+    def test_the_core_decides_before_the_non_seed_region(self):
+        # Lexicographic: the weaker predictor only breaks ties, it never
+        # outweighs the stronger one.
+        better_core = self._result(-40.0, -30.0)
+        better_non_seed = self._result(-10.0, 49.0)
+        assert better_core.offtarget_rank_key > better_non_seed.offtarget_rank_key
+
+    def test_none_without_the_values(self):
+        assert self._result(None, None).offtarget_rank_key is None
+        assert self._result(-20.0, None).offtarget_rank_key is None
+
+    def test_the_earlier_dataclass_shape_still_constructs(self):
+        legacy = SeedTmResult(
+            guide_seed="A" * 7, guide_tm=1.0,
+            passenger_seed="A" * 7, passenger_tm=2.0, threshold=21.5,
+        )
+        assert legacy.passes is True
+        assert legacy.offtarget_rank_key is None

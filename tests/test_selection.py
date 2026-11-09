@@ -123,7 +123,11 @@ class TestOnlyEnabledCriteriaAreComputed:
         assert ev.ui_tei is not None
         assert ev.reynolds is None
         assert ev.amarzguioui is None
-        assert ev.seed is None
+        # The seed read-outs are measured even with the filter off, so that
+        # '--sort offtarget' still has something to rank; seed_pass is None,
+        # which is how this module says "not evaluated as a gate".
+        assert ev.seed is not None
+        assert ev.seed_pass is None
         assert ev.asymmetry is None
 
     def test_no_rules_and_no_filters_selects_everything(self):

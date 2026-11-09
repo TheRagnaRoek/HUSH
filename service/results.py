@@ -50,6 +50,9 @@ class DesignResult:
     window_by_pos: dict[int, WindowEvaluation] | None = None
     min_spare_mismatches: int = DEFAULT_MIN_SPARE_MISMATCHES
     offtarget_skipped: bool = False
+    # The sort actually applied, with "auto" already resolved, so a renderer can
+    # show the column the order rests on.
+    sort: str = "position"
 
 
 @dataclass

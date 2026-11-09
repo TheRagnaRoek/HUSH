@@ -280,6 +280,12 @@ class CandidateResult(BaseModel):
     gc_percent: float
     rules_passed: str
     seed_max_tm_c: Optional[float] = None
+    # Ui-Tei et al. 2022 subregions of the guide, reported beside the gate and
+    # never part of it: 2-5 (higher = more off-target activity) and 9-14
+    # (higher = less). Defaulted, so a client written against the earlier shape
+    # still validates.
+    seed_core_tm_c: Optional[float] = None
+    seed_non_seed_tm_c: Optional[float] = None
     offtarget_min_mismatch: Optional[int] = None
     offtarget_hits: Optional[list[int]] = None
     hairpin_tm_c: Optional[float] = None
